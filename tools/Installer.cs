@@ -2,16 +2,20 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Security.Principal;
+using System.Text.RegularExpressions;
 
 namespace OmniOS_Installer
 {
     class Program
     {
         static string TargetDir = @"C:\OmniOS";
+        static string BcdBackupFile = @"C:\OmniOS\bcd_backup";
+        static string InstallLog = @"C:\OmniOS\install.log";
+        static string UninstallIdFile = @"C:\OmniOS\uninstall.id";
 
         static void Main(string[] args)
         {
-            Console.Title = "OmniOS Installer";
+            Console.Title = "OmniOS Installer (Production)";
             Console.ForegroundColor = ConsoleColor.Cyan;
             Console.WriteLine("==========================================");
             Console.WriteLine("       OmniOS - Direct HDD Installer      ");
@@ -31,71 +35,104 @@ namespace OmniOS_Installer
             try
             {
                 // 1. Setup Directories
-                Console.WriteLine("\n[1/3] Setting up directories...");
+                Console.WriteLine("\n[1/4] Setting up directories...");
                 if (!Directory.Exists(TargetDir))
                 {
                     Directory.CreateDirectory(TargetDir);
-                    Console.WriteLine("      Created " + TargetDir);
                 }
                 
-                // 2. Copy Files
-                Console.WriteLine("[2/3] Copying system files...");
+                // 2. Backup BCD
+                Console.WriteLine("[2/4] Backing up Windows Boot Configuration...");
+                RunProcess("bcdedit", "/export \"" + BcdBackupFile + "\"");
+                Console.WriteLine("      Backup saved to " + BcdBackupFile);
+
+                // 3. Copy Files
+                Console.WriteLine("[3/4] Copying system files...");
                 string sourcePath = AppDomain.CurrentDomain.BaseDirectory;
-                
-                // Check parent directory for 'apps'
                 if (!Directory.Exists(Path.Combine(sourcePath, "apps")) && Directory.Exists(Path.Combine(sourcePath, "..", "apps")))
                 {
                     sourcePath = Path.Combine(sourcePath, "..");
                 }
-
                 CopyFolder(Path.Combine(sourcePath, "apps"), Path.Combine(TargetDir, "apps"));
                 CopyFolder(Path.Combine(sourcePath, "boot"), Path.Combine(TargetDir, "boot"));
                 
-                // Mock kernel if missing
+                // Mock kernel check (warn user)
                 string bootDir = Path.Combine(TargetDir, "boot");
-                if (!File.Exists(Path.Combine(bootDir, "vmlinuz"))) {
-                    File.WriteAllText(Path.Combine(bootDir, "vmlinuz"), "MOCK KERNEL");
-                    File.WriteAllText(Path.Combine(bootDir, "initrd.img"), "MOCK INITRD");
+                if (!File.Exists(Path.Combine(bootDir, "vmlinuz")) || new FileInfo(Path.Combine(bootDir, "vmlinuz")).Length < 1000) {
+                     Console.ForegroundColor = ConsoleColor.Yellow;
+                     Console.WriteLine("      WARNING: Real Kernel not found. Installing Mock files.");
+                     Console.ResetColor();
+                     File.WriteAllText(Path.Combine(bootDir, "vmlinuz"), "MOCK KERNEL");
+                     File.WriteAllText(Path.Combine(bootDir, "initrd.img"), "MOCK INITRD");
                 }
 
-                // 3. Boot Configuration
-                Console.WriteLine("[3/3] Configuring Windows Boot Manager...");
-                ConfigureBootLoader();
+                // 4. Boot Configuration (Real)
+                Console.WriteLine("[4/4] Configuring Windows Boot Manager...");
+                string guid = CreateBootEntry();
+                
+                if (!string.IsNullOrEmpty(guid))
+                {
+                    File.WriteAllText(UninstallIdFile, guid);
+                    Console.ForegroundColor = ConsoleColor.Green;
+                    Console.WriteLine("\nSUCCESS: OmniOS installed successfully!");
+                    Console.WriteLine("GUID: " + guid);
+                }
+                else
+                {
+                    Console.ForegroundColor = ConsoleColor.Red;
+                    Console.WriteLine("\nFAILED to create boot entry.");
+                }
 
-                Console.ForegroundColor = ConsoleColor.Green;
-                Console.WriteLine("\nSUCCESS: OmniOS has been installed to " + TargetDir);
-                Console.ResetColor();
-                Console.WriteLine("You can now reboot and select 'OmniOS' from the boot menu.");
             }
             catch (Exception ex)
             {
                 Console.ForegroundColor = ConsoleColor.Red;
                 Console.WriteLine("\nCRITICAL ERROR: " + ex.Message);
-                Console.ResetColor();
             }
 
+            Console.ResetColor();
             Console.WriteLine("\nPress any key to exit...");
             Console.ReadKey();
         }
 
-        static void ConfigureBootLoader()
+        static string CreateBootEntry()
         {
-            Console.WriteLine("      > bcdedit /create /d \"OmniOS\" /application bootsector");
-            Console.WriteLine("      > bcdedit /set {guid} device partition=C:");
-            Console.WriteLine("      > bcdedit /set {guid} path \\OmniOS\\boot\\grub\\i386-pc\\core.img");
-            Console.WriteLine("      > bcdedit /displayorder {guid} /addlast");
+            // 1. Create Entry
+            string output = RunProcess("bcdedit", "/create /d \"OmniOS\" /application bootsector");
+            // Output format: The entry {GUID} was successfully created.
             
-            System.Threading.Thread.Sleep(1000); 
+            // Regex to extract GUID: {[a-fA-F0-9-]+}
+            Match match = Regex.Match(output, @"\{([a-fA-F0-9\-]+)\}");
+            if (!match.Success) return null;
+
+            string guid = match.Value; // Includes braces
+
+            // 2. Configure Entry
+            RunProcess("bcdedit", "/set " + guid + " device partition=C:");
+            RunProcess("bcdedit", "/set " + guid + " path \\OmniOS\\boot\\grub\\i386-pc\\core.img");
+            RunProcess("bcdedit", "/displayorder " + guid + " /addlast");
+
+            return guid;
+        }
+
+        static string RunProcess(string filename, string arguments)
+        {
+            ProcessStartInfo psi = new ProcessStartInfo(filename, arguments);
+            psi.RedirectStandardOutput = true;
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            
+            using (Process p = Process.Start(psi))
+            {
+                string output = p.StandardOutput.ReadToEnd();
+                p.WaitForExit();
+                return output;
+            }
         }
 
         static void CopyFolder(string source, string dest)
         {
-            if (!Directory.Exists(source)) 
-            {
-                Console.WriteLine("      WARNING: Source folder not found: " + source);
-                return;
-            }
-
+            if (!Directory.Exists(source)) return;
             if (!Directory.Exists(dest)) Directory.CreateDirectory(dest);
 
             foreach (string file in Directory.GetFiles(source))
@@ -109,7 +146,6 @@ namespace OmniOS_Installer
                 string destFolder = Path.Combine(dest, Path.GetFileName(folder));
                 CopyFolder(folder, destFolder);
             }
-            Console.WriteLine("      Copied " + Path.GetFileName(source));
         }
 
         public static bool IsAdministrator()
