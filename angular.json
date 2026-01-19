@@ -1,0 +1,99 @@
+{
+    "$schema": "./node_modules/@angular/cli/lib/config/schema.json",
+    "version": 1,
+    "newProjectRoot": "projects",
+    "projects": {
+        "omnios-shell": {
+            "projectType": "application",
+            "schematics": {},
+            "root": "apps/frontend",
+            "sourceRoot": "apps/frontend/src",
+            "prefix": "app",
+            "architect": {
+                "build": {
+                    "builder": "@angular-devkit/build-angular:browser",
+                    "options": {
+                        "outputPath": "dist/omnios-shell",
+                        "index": "apps/frontend/src/index.html",
+                        "main": "apps/frontend/src/main.ts",
+                        "polyfills": "apps/frontend/src/polyfills.ts",
+                        "tsConfig": "apps/frontend/tsconfig.app.json",
+                        "assets": [
+                            "apps/frontend/src/favicon.ico",
+                            "apps/frontend/src/assets"
+                        ],
+                        "styles": [
+                            "apps/frontend/src/styles.css"
+                        ],
+                        "scripts": []
+                    },
+                    "configurations": {
+                        "production": {
+                            "budgets": [
+                                {
+                                    "type": "initial",
+                                    "maximumWarning": "500kb",
+                                    "maximumError": "1mb"
+                                },
+                                {
+                                    "type": "anyComponentStyle",
+                                    "maximumWarning": "2kb",
+                                    "maximumError": "4kb"
+                                }
+                            ],
+                            "outputHashing": "all"
+                        },
+                        "development": {
+                            "buildOptimizer": false,
+                            "optimization": false,
+                            "vendorChunk": true,
+                            "extractLicenses": false,
+                            "sourceMap": true,
+                            "namedChunks": true
+                        }
+                    },
+                    "defaultConfiguration": "production"
+                },
+                "serve": {
+                    "builder": "@angular-devkit/build-angular:dev-server",
+                    "configurations": {
+                        "production": {
+                            "buildTarget": "omnios-shell:build:production"
+                        },
+                        "development": {
+                            "buildTarget": "omnios-shell:build:development"
+                        }
+                    },
+                    "defaultConfiguration": "development",
+                    "options": {
+                        "proxyConfig": "apps/frontend/proxy.conf.json"
+                    }
+                },
+                "extract-i18n": {
+                    "builder": "@angular-devkit/build-angular:extract-i18n",
+                    "options": {
+                        "buildTarget": "omnios-shell:build"
+                    }
+                },
+                "test": {
+                    "builder": "@angular-devkit/build-angular:karma",
+                    "options": {
+                        "main": "apps/frontend/src/test.ts",
+                        "polyfills": "apps/frontend/src/polyfills.ts",
+                        "tsConfig": "apps/frontend/tsconfig.spec.json",
+                        "karmaConfig": "karma.conf.js",
+                        "assets": [
+                            "apps/frontend/src/favicon.ico",
+                            "apps/frontend/src/assets"
+                        ],
+                        "styles": [
+                            "apps/frontend/src/styles.css"
+                        ],
+                        "scripts": []
+                    }
+                }
+            }
+        }
+    },
+    "defaultProject": "omnios-shell"
+}
